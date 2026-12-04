@@ -595,15 +595,16 @@ PAPER_OWNED_KEYS: frozenset[str] = frozenset(
 
 
 class PaperConfig(PhasePassthrough):
-    """The paper phase: paper.sh flags mirrored by ``configs/paper_config.yaml``."""
+    """The paper phase's settings from ``configs/paper_config.yaml``."""
 
     prefix = "paper"
     stage_config_name = "paper_config"
     owned = tuple(sorted(PAPER_OWNED_KEYS))
+    file_only = frozenset({"watermark_text"})
     #: Venue selection is resolved by the builder (null -> the format's brief,
     #: "" -> no brief), and the publication policy is always passed
     #: explicitly so the pipeline's intent never depends on paper.sh's default.
-    rewritten = frozenset({"venue_file", "final_outcome_policy"})
+    rewritten = frozenset({"venue_file", "final_outcome_policy"}) | file_only
     #: Passed on every run even when equal to the mirrored default, so the
     #: paper command always states its format and budgets. paper.sh used to
     #: initialise these from environment variables; it no longer reads any flag
@@ -619,6 +620,12 @@ class PaperConfig(PhasePassthrough):
     max_refs = _Key[int]("paper_max_refs")
     venue_file = _Key[Optional[str]]("venue_file")
     standalone = _Key[bool]("standalone_paper")
+
+    def conflict_errors(self) -> list[str]:
+        return super().conflict_errors() + [
+            f"Set paper.{key} in configs/paper_config.yaml"
+            for key in sorted(self.file_only.intersection(self.changed))
+        ]
 
 
 PHASE_CLASSES: dict[str, type[PhasePassthrough]] = {
@@ -783,7 +790,9 @@ def describe_pipeline_config() -> list[ConfigKeyDescription]:
             default = defaults[key]
             owned = phase_cls.owned_entry(key) is not None
             note = f"{_STAGE_LABELS[phase_cls.stage_config_name]} key"
-            if owned:
+            if phase_cls is PaperConfig and key in PaperConfig.file_only:
+                note = "Set in configs/paper_config.yaml"
+            elif owned:
                 note += "; set by the pipeline"
             elif key in baseline and baseline[key] != default:
                 note += f" (stage default: {baseline[key]!r})"

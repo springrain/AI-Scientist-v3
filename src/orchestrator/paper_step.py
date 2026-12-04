@@ -46,10 +46,10 @@ from src.orchestrator.paper_supplement import (
     validate_supplementary_information,
 )
 from src.orchestrator.paper_watermark import (
-    WATERMARK_TEXT,
     PaperWatermarkError,
     apply_paper_watermark,
     has_managed_watermark,
+    load_watermark_text,
 )
 from src.orchestrator.tex_graphics import (
     FIGURE_INCLUDE_RE,
@@ -1151,8 +1151,8 @@ def find_reference_start_page(page_texts: list[str]) -> int | None:
     return None
 
 
-def _is_watermark_text_line(line: str) -> bool:
-    """True for extracted-text lines contributed by the mandatory page watermark.
+def _is_watermark_text_line(line: str, watermark_text: str) -> bool:
+    """True for extracted-text lines contributed by the configured page watermark.
 
     Extraction may keep the overlay as one line or split it into fragments, so any
     line whose letters form a contiguous chunk of the watermark text is treated as
@@ -1161,15 +1161,17 @@ def _is_watermark_text_line(line: str) -> bool:
     normalized = re.sub(r"[^A-Za-z]", "", line).casefold()
     if not normalized:
         return False
-    return normalized in re.sub(r"[^A-Za-z]", "", WATERMARK_TEXT).casefold()
+    return normalized in re.sub(r"[^A-Za-z]", "", watermark_text).casefold()
 
 
-def reference_page_has_body_prefix(page_text: str) -> bool:
+def reference_page_has_body_prefix(page_text: str, *, watermark_text: str | None = None) -> bool:
     """Heuristically detect substantive body text before a references heading on the same page."""
     match = REFERENCE_HEADING_RE.search(page_text)
     if match is None:
         return False
 
+    if watermark_text is None:
+        watermark_text = load_watermark_text()
     prefix = page_text[: match.start()]
     meaningful_lines: list[str] = []
     for raw_line in prefix.splitlines():
@@ -1178,7 +1180,7 @@ def reference_page_has_body_prefix(page_text: str) -> bool:
             continue
         if not re.search(r"[A-Za-z]", line):
             continue
-        if _is_watermark_text_line(line):
+        if watermark_text and _is_watermark_text_line(line, watermark_text):
             continue
         meaningful_lines.append(line)
 
@@ -1196,7 +1198,11 @@ def reference_page_has_body_prefix(page_text: str) -> bool:
 
 
 def validate_page_budget(
-    *, tex_text: str, pdf_path: Path, page_texts: list[str] | None = None
+    *,
+    tex_text: str,
+    pdf_path: Path,
+    page_texts: list[str] | None = None,
+    watermark_text: str | None = None,
 ) -> dict[str, Any]:
     """Validate template-coupled page budgets from the compiled PDF."""
     paper_format = detect_paper_format(tex_text)
@@ -1263,7 +1269,7 @@ def validate_page_budget(
         else:
             reference_page_text = page_texts[reference_start_page - 1]
             raw_body_pages = max(reference_start_page - 1, 0)
-            if reference_page_has_body_prefix(reference_page_text):
+            if reference_page_has_body_prefix(reference_page_text, watermark_text=watermark_text):
                 raw_body_pages += 1
     else:
         raw_body_pages = total_pages
@@ -4565,7 +4571,7 @@ def validate_and_compile_paper(
         },
         "watermark_validation": {
             "checked": False,
-            "text": WATERMARK_TEXT,
+            "text": "",
             "applied": False,
             "changed": False,
             "hard_errors": [],
@@ -4581,23 +4587,29 @@ def validate_and_compile_paper(
         if not bib_path.exists():
             raise RuntimeError(f"Missing required artifact: {bib_path}")
 
-        # Mandatory, host-owned watermark: (re)inserted before the manuscript is read,
-        # hashed, or compiled so every published PDF carries it.
+        # Synchronize the watermark before reading, hashing, or compiling the manuscript.
         watermark_report = report["watermark_validation"]
         watermark_report["checked"] = True
         try:
-            watermark_report["changed"] = apply_paper_watermark(paper_dir)
+            watermark_text = load_watermark_text()
+            watermark_report["text"] = watermark_text
+            watermark_report["changed"] = apply_paper_watermark(
+                paper_dir, watermark_text=watermark_text
+            )
         except PaperWatermarkError as exc:
             watermark_report["hard_errors"].append(str(exc))
             raise RuntimeError(f"paper watermark failed: {exc}") from exc
 
         tex_text = read_tex_file_bounded(tex_path)
-        if not has_managed_watermark(tex_text):
-            watermark_report["hard_errors"].append(
+        watermark_report["applied"] = has_managed_watermark(tex_text)
+        if watermark_report["applied"] != bool(watermark_text):
+            error = (
                 "managed watermark block missing from paper.tex after insertion"
+                if watermark_text
+                else "managed watermark block still present in paper.tex after removal"
             )
-            raise RuntimeError("paper watermark failed: managed block missing after insertion")
-        watermark_report["applied"] = True
+            watermark_report["hard_errors"].append(error)
+            raise RuntimeError(f"paper watermark failed: {error}")
         bib_text = bib_path.read_text(encoding="utf-8")
         venue_brief_path = paper_dir / "VENUE.md"
         venue_brief_text = (
@@ -4780,14 +4792,12 @@ def validate_and_compile_paper(
                     + "; ".join(str(error) for error in rendered_supplement_errors)
                 )
 
-        if compiled_page_texts is None:
-            page_report = validate_page_budget(tex_text=tex_text, pdf_path=pdf_path)
-        else:
-            page_report = validate_page_budget(
-                tex_text=tex_text,
-                pdf_path=pdf_path,
-                page_texts=compiled_page_texts,
-            )
+        page_report = validate_page_budget(
+            tex_text=tex_text,
+            pdf_path=pdf_path,
+            page_texts=compiled_page_texts,
+            watermark_text=watermark_text,
+        )
         report["page_validation"] = page_report
         page_errors = page_report.get("errors", [])
         if not isinstance(page_errors, list):

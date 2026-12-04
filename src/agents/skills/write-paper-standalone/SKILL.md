@@ -91,7 +91,7 @@ This validator also checks that `references.bib` and `references_provenance.json
 33. During repair passes, also rerun the full `validate-paper` workflow after each fix round so the next round starts from fresh feedback, not stale assumptions.
 34. When venue guidance is present, make the title, abstract, introduction, and conclusion explicitly reader-facing for that venue's scientific questions whenever the grounded evidence supports that framing.
 35. If `./paper_authors.tex` exists, treat it as the canonical author source. Keep `\input{paper_authors.tex}` inside `\author{...}` when possible; otherwise copy the exact file contents without edits.
-36. Keep the template's watermark block (`% --- watermark (auto-inserted) ---` … `% --- end watermark ---`) in `paper.tex` unchanged; the orchestrator regenerates it before every host compile.
+36. If the template contains a watermark block (`% --- watermark (auto-inserted) ---` … `% --- end watermark ---`), preserve it in `paper.tex`. The orchestrator manages it during compilation.
 
 # Outputs
 - `paper.tex`

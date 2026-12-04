@@ -1508,8 +1508,9 @@ def test_paper_config_mirrors_every_paper_script_flag() -> None:
     missing = [arm.long_flag for arm in arms if _flag_to_key(arm.long_flag) not in keys]
     assert missing == [], f"paper.sh flags without a configs/paper_config.yaml key: {missing}"
 
-    # Every config key has a flag.
-    extra = sorted(set(keys) - {_flag_to_key(arm.long_flag) for arm in arms})
+    # The orchestrator reads file-only keys directly.
+    assert PaperConfig.file_only <= set(keys)
+    extra = sorted(set(keys) - PaperConfig.file_only - {_flag_to_key(arm.long_flag) for arm in arms})
     assert extra == [], f"configs/paper_config.yaml keys with no paper.sh flag: {extra}"
 
     # Presence flags are false by default.
@@ -1542,7 +1543,7 @@ def test_paper_config_owned_forwarded_and_rewritten_keys() -> None:
     # A flag is either forwarded generically, owned, or resolved by the builder.
     reachable = set(keys) - PAPER_OWNED_KEYS - set(PaperConfig.rewritten)
     assert {"paper_review_rounds", "paper_max_repair_rounds", "skills", "instruct"} <= reachable
-    assert PaperConfig.rewritten == {"venue_file", "final_outcome_policy"}
+    assert PaperConfig.rewritten == {"venue_file", "final_outcome_policy", "watermark_text"}
     assert PAPER_SCRIPT.is_file()
 
     # Flag defaults are literals; an env-backed flag would have to be in always_forwarded.
