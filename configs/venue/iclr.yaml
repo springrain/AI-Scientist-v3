@@ -8,8 +8,8 @@ latex_markers:                          # any match on paper.tex selects this ve
   - '\\usepackage\{paper,times\}'
   - '\\iclrfinalcopy'
 page_budget:
-  min_body_pages: 8
-  max_body_pages: 9
+  min_body_pages: 10  ### 最少页数
+  max_body_pages: 20  ### 最大页数
   min_last_body_page_fill_ratio: 0.75
   body_columns: 1
   exclude_references: true
