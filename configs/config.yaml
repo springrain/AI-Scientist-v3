@@ -7,7 +7,7 @@ defaults:
 run_id: null
 
 agent:
-  name: claude
+  name: codex
   model: null
   profile: null
   reasoning_effort: null
